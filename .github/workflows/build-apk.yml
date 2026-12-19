@@ -1,0 +1,50 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y unzip imagemagick
+      - name: Unzip game
+        run: unzip -q ./*.zip -d game
+      - name: Build APK
+        run: |
+          cd "$(dirname "$(find game -name package.json -not -path '*/node_modules/*' | head -1)")"
+          npm ci || npm install
+          npm run build
+          npm install @capacitor/core@7 @capacitor/android@7
+          npm install -D @capacitor/cli@7
+          npm install @capacitor-community/admob@7
+          npx cap init "Squad Rush" com.squadrush.game --web-dir dist
+          npx cap add android
+          sed -i 's#</application>#<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/></application>#' android/app/src/main/AndroidManifest.xml
+          sed -i "s/android:name=\".MainActivity\"/android:name=\".MainActivity\" android:screenOrientation=\"portrait\"/" android/app/src/main/AndroidManifest.xml
+          for d in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
+            IFS=: read n a f <<< "$d"
+            r=android/app/src/main/res/mipmap-$n
+            convert icon.png -resize ${a}x${a} $r/ic_launcher.png
+            cp $r/ic_launcher.png $r/ic_launcher_round.png
+            convert fg.png -resize ${f}x${f} $r/ic_launcher_foreground.png
+          done
+          echo '<?xml version="1.0" encoding="utf-8"?><resources><color name="ic_launcher_background">#1e4d2b</color></resources>' > android/app/src/main/res/values/ic_launcher_background.xml
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/SquadRush.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SquadRush-APK
+          path: SquadRush.apk
+          
